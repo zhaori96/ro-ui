@@ -11,12 +11,18 @@
 | DLL not found handling | ✅ PASS | Graceful error message |
 | Process not found handling | ✅ PASS | Graceful error message |
 
+### ✅ Additional Tests (After MinGW Installation)
+
+| Test | Status | Notes |
+|------|--------|-------|
+| DLL compilation | ✅ PASS | 4.1MB PE32 DLL created successfully |
+| Injector with DLL present | ✅ PASS | Correctly detects DLL and fails on missing process |
+
 ### ⏸️ Tests Pending
 
 | Test | Status | Reason |
 |------|--------|--------|
-| DLL compilation | ⏸️ PENDING | Requires MinGW cross-compiler installation |
-| Injection into running Ragexe | ⏸️ PENDING | Requires DLL + running Ragexe.exe |
+| Injection into running Ragexe | ⏸️ PENDING | Requires running Ragexe.exe (Wine or Windows) |
 
 ## Test Execution
 
@@ -90,15 +96,16 @@ Clean error handling. User-friendly message.
 
 ## Next Steps for Full Testing
 
-### Install MinGW (for DLL compilation)
+### ✅ MinGW Installed - DLL Compilation Working
 
+DLL successfully compiled:
 ```bash
-sudo apt-get install gcc-mingw-w64-i686 gcc-mingw-w64-x86-64
-```
+$ make build-dll
+Building ro-ui.dll for Windows (32-bit)...
+✓ DLL built successfully
 
-Then:
-```bash
-make build-dll
+$ file ro-ui.dll
+ro-ui.dll: PE32 executable (DLL) (console) Intel 80386, for MS Windows
 ```
 
 ### Test Full Injection
