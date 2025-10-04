@@ -25,6 +25,4 @@ tmp/
 temp/
 
 # Analysis files (large decompiled code)
-analysis/Ragexe.exe.c
-analysis/Ragexe.exe.h
-analysis/Ragexe.exe
+analysis/

@@ -1,4 +1,4 @@
-.PHONY: all build build-dll build-injector inject clean help
+.PHONY: all build build-dll build-injector build-launcher inject clean help
 
 # Detect OS
 UNAME := $(shell uname -s)
@@ -6,8 +6,8 @@ UNAME := $(shell uname -s)
 # Default target
 all: build
 
-# Build both DLL and injector
-build: build-dll build-injector
+# Build both DLL, injector and launcher
+build: build-dll build-injector build-launcher
 
 # Build the DLL (always for Windows, as Ragexe.exe is Windows)
 build-dll:
@@ -30,6 +30,12 @@ else
 	@GOOS=windows GOARCH=386 go build -o build/injector.exe ./cmd/injector
 	@echo "✓ Injector built successfully (build/injector.exe)"
 endif
+
+# Build the launcher (Windows 32-bit executable)
+build-launcher:
+	@echo "Building launcher for Windows (32-bit)..."
+	@GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o build/ro-ui-launcher.exe ./cmd/launcher
+	@echo "✓ Launcher built successfully (build/ro-ui-launcher.exe)"
 
 # Build and inject in one command
 inject: build

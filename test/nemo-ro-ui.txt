@@ -1,0 +1,15 @@
+// ro-ui DLL Configuration for Nemo Patcher
+// https://github.com/zhaori96/ro-ui
+//
+// This file is used with the "Use Custom DLL" patch in Nemo
+// to add ro-ui.dll to the Ragexe.exe import table.
+//
+// Instructions:
+// 1. Open Ragexe.exe in Nemo
+// 2. Enable "Use Custom DLL" patch
+// 3. Select this file when prompted
+// 4. Save the patched executable
+// 5. Place ro-ui.dll in the same directory as Ragexe.exe
+
+ro-ui.dll
+ Init
