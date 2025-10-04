@@ -15,7 +15,7 @@ func main() {
 	fmt.Printf("[INFO] Platform: %s/%s\n", runtime.GOOS, runtime.GOARCH)
 
 	processName := "Ragexe.exe"
-	dllName := "ro-ui.dll"
+	dllName := "build/ro-ui.dll"
 
 	dllPath, err := filepath.Abs(dllName)
 	if err != nil {

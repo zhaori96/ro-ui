@@ -1,17 +1,10 @@
-# Binaries
-*.exe
-*.dll
-*.so
-*.dylib
+# Build artifacts
+build/
 
 # Go
 *.test
 *.out
 go.sum
-
-# Build artifacts
-build/
-dist/
 
 # IDE
 .vscode/
@@ -31,8 +24,7 @@ Thumbs.db
 tmp/
 temp/
 
-# Ragnarok specific
-Ragexe.exe.c
-Ragexe.exe.h
-api-ms-win/
-*.zip
+# Analysis files (large decompiled code)
+analysis/Ragexe.exe.c
+analysis/Ragexe.exe.h
+analysis/Ragexe.exe

@@ -12,23 +12,23 @@ build: build-dll build-injector
 # Build the DLL (always for Windows, as Ragexe.exe is Windows)
 build-dll:
 	@echo "Building ro-ui.dll for Windows (32-bit)..."
-	@GOOS=windows GOARCH=386 CGO_ENABLED=1 CC=i686-w64-mingw32-gcc go build -buildmode=c-shared -o ro-ui.dll ./cmd/dll
-	@echo "✓ DLL built successfully"
+	@GOOS=windows GOARCH=386 CGO_ENABLED=1 CC=i686-w64-mingw32-gcc go build -buildmode=c-shared -o build/ro-ui.dll ./cmd/dll
+	@echo "✓ DLL built successfully (build/ro-ui.dll)"
 
 # Build the injector (native on each platform)
 build-injector:
 ifeq ($(UNAME),Linux)
 	@echo "Building injector for Linux (to inject into Wine processes)..."
-	@go build -o injector ./cmd/injector
-	@echo "✓ Injector built successfully (native Linux binary)"
+	@go build -o build/injector ./cmd/injector
+	@echo "✓ Injector built successfully (build/injector)"
 else ifeq ($(UNAME),Darwin)
 	@echo "Building injector for macOS (to inject into Wine processes)..."
-	@go build -o injector ./cmd/injector
-	@echo "✓ Injector built successfully (native macOS binary)"
+	@go build -o build/injector ./cmd/injector
+	@echo "✓ Injector built successfully (build/injector)"
 else
 	@echo "Building injector for Windows..."
-	@GOOS=windows GOARCH=386 go build -o injector.exe ./cmd/injector
-	@echo "✓ Injector built successfully (Windows binary)"
+	@GOOS=windows GOARCH=386 go build -o build/injector.exe ./cmd/injector
+	@echo "✓ Injector built successfully (build/injector.exe)"
 endif
 
 # Build and inject in one command
@@ -36,17 +36,17 @@ inject: build
 	@echo ""
 	@echo "Injecting DLL into Ragexe.exe..."
 ifeq ($(UNAME),Linux)
-	@./injector
+	@./build/injector
 else ifeq ($(UNAME),Darwin)
-	@./injector
+	@./build/injector
 else
-	@./injector.exe
+	@./build/injector.exe
 endif
 
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	@rm -f ro-ui.dll ro-ui.h injector.exe injector
+	@rm -rf build/*
 	@echo "✓ Clean complete"
 
 # Display help
