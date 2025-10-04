@@ -3,12 +3,12 @@ package main
 import "C"
 import (
 	"fmt"
-	"syscall"
-	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
-	kernel32     = syscall.NewLazyDLL("kernel32.dll")
+	kernel32     = windows.NewLazyDLL("kernel32.dll")
 	allocConsole = kernel32.NewProc("AllocConsole")
 	freeConsole  = kernel32.NewProc("FreeConsole")
 )

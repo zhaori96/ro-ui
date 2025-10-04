@@ -1,33 +1,52 @@
 .PHONY: all build build-dll build-injector inject clean help
 
+# Detect OS
+UNAME := $(shell uname -s)
+
 # Default target
 all: build
 
 # Build both DLL and injector
 build: build-dll build-injector
 
-# Build the DLL
+# Build the DLL (always for Windows, as Ragexe.exe is Windows)
 build-dll:
-	@echo "Building ro-ui.dll..."
-	@go build -buildmode=c-shared -o ro-ui.dll ./cmd/dll
+	@echo "Building ro-ui.dll for Windows (32-bit)..."
+	@GOOS=windows GOARCH=386 CGO_ENABLED=1 CC=i686-w64-mingw32-gcc go build -buildmode=c-shared -o ro-ui.dll ./cmd/dll
 	@echo "✓ DLL built successfully"
 
-# Build the injector
+# Build the injector (native on each platform)
 build-injector:
-	@echo "Building injector.exe..."
-	@go build -o injector.exe ./cmd/injector
-	@echo "✓ Injector built successfully"
+ifeq ($(UNAME),Linux)
+	@echo "Building injector for Linux (to inject into Wine processes)..."
+	@go build -o injector ./cmd/injector
+	@echo "✓ Injector built successfully (native Linux binary)"
+else ifeq ($(UNAME),Darwin)
+	@echo "Building injector for macOS (to inject into Wine processes)..."
+	@go build -o injector ./cmd/injector
+	@echo "✓ Injector built successfully (native macOS binary)"
+else
+	@echo "Building injector for Windows..."
+	@GOOS=windows GOARCH=386 go build -o injector.exe ./cmd/injector
+	@echo "✓ Injector built successfully (Windows binary)"
+endif
 
 # Build and inject in one command
 inject: build
 	@echo ""
 	@echo "Injecting DLL into Ragexe.exe..."
+ifeq ($(UNAME),Linux)
+	@./injector
+else ifeq ($(UNAME),Darwin)
+	@./injector
+else
 	@./injector.exe
+endif
 
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	@rm -f ro-ui.dll ro-ui.h injector.exe
+	@rm -f ro-ui.dll ro-ui.h injector.exe injector
 	@echo "✓ Clean complete"
 
 # Display help
