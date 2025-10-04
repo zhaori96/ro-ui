@@ -9,7 +9,7 @@ build: build-dll build-injector
 # Build the DLL
 build-dll:
 	@echo "Building ro-ui.dll..."
-	@go build -buildmode=c-shared -o ro-ui.dll ./dll
+	@go build -buildmode=c-shared -o ro-ui.dll ./cmd/dll
 	@echo "✓ DLL built successfully"
 
 # Build the injector

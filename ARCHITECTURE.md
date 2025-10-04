@@ -43,6 +43,8 @@
 ```
 ro-ui/
 ├── cmd/                    # Executable programs
+│   ├── dll/               # DLL entry point
+│   │   └── main.go
 │   └── injector/          # DLL injector executable
 │       └── main.go
 │
@@ -79,9 +81,6 @@ ro-ui/
 │   │
 │   └── debug/             # Debugging utilities
 │       └── logger.go      # Logging system
-│
-├── dll/                   # DLL entry point
-│   └── main.go           # DLL lifecycle (attach/detach)
 │
 ├── scripts/              # User Lua scripts
 │   └── example.lua       # Example script
@@ -432,7 +431,7 @@ tail -f ro-ui.log
 
 1. Find target function in `Ragexe.exe.c`
 2. Implement hook in appropriate `pkg/` package
-3. Install in `dll/main.go`
+3. Install in `cmd/dll/main.go`
 
 ### Adding New UI Elements
 
