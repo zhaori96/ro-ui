@@ -1,12 +1,18 @@
-# Solução: Usar Nemo para Patch do Ragexe.exe
+# Guia de Instalação - Nemo Patch
 
 ## Visão Geral
 
-**Nemo** (Neo Exe Modification Organizer) é um patcher oficial da comunidade Ragnarok Online que pode modificar o executável de forma segura e reversível. Podemos usar o patch "Use Custom DLL" do Nemo para adicionar ro-ui.dll às import tables do Ragexe.exe.
+**Nemo** (Neo Exe Modification Organizer) é um patcher da comunidade Ragnarok Online que modifica o executável de forma segura. Usamos o patch "Use Custom DLL" para adicionar `ro-ui.dll` às import tables do Ragexe.exe.
 
-## Como Funciona
+**Como funciona:** Quando o Ragexe.exe inicia, o Windows loader automaticamente carrega todas as DLLs nas import tables, incluindo nossa ro-ui.dll.
 
-O patch `UseCustomDLL.qs` modifica a import table do PE (Portable Executable) para incluir nossa DLL. Quando o Ragexe.exe inicia, o Windows loader automaticamente carrega todas as DLLs nas import tables, incluindo nossa ro-ui.dll.
+## ✅ Compatibilidade
+
+- Windows 7+ (32/64-bit)
+- Wine
+- Proton / GE-Proton
+
+✅ **Método RECOMENDADO** - Funciona em todas as plataformas!
 
 ## Passo a Passo
 
@@ -63,126 +69,58 @@ Os usuários apenas precisam:
 2. Colocar ro-ui.dll no mesmo diretório
 3. Iniciar o jogo normalmente
 
-## Vantagens
+## Vantagens vs Desvantagens
 
-✅ **Funciona em Windows E Wine/Proton**: Import tables são processadas pelo loader, não há diferença entre plataformas
+### ✅ Vantagens
+- Funciona em Windows, Wine e Proton
+- Não requer privilégios administrativos
+- Carregamento automático da DLL
+- Reversível
+- Amplamente usado pela comunidade
 
-✅ **Não requer privilégios**: Não precisa de injeção em runtime
+### ⚠️ Desvantagens
+- Requer re-patch após atualizações do cliente
+- Pode violar ToS de alguns servidores privados
 
-✅ **Carregamento automático**: DLL é carregada antes da main() do Ragexe
+## Verificação
 
-✅ **Reversível**: Pode ser desfeito aplicando outro patch
-
-✅ **Suportado pela comunidade**: Nemo é amplamente usado e confiável
-
-## Desvantagens
-
-⚠️ **Precisa repatch em cada atualização**: Quando o cliente atualiza, precisa aplicar o patch novamente
-
-⚠️ **Pode violar ToS**: Modificar o executável pode ser contra os termos de serviço de alguns servidores
-
-## Implementação
-
-### Criar versão exportável da DLL
-
-Atualizar `cmd/dll/main.go`:
-
-```go
-package main
-
-import "C"
-import (
-	"fmt"
-)
-
-//export Init
-func Init() {
-	// Esta função é chamada pela import table
-	// Não faz nada, apenas existe para ser importada
-}
-
-//export DllMain
-func DllMain(hinstDLL uintptr, fdwReason uint32, lpvReserved uintptr) bool {
-	switch fdwReason {
-	case 1: // DLL_PROCESS_ATTACH
-		go onProcessAttach()
-	case 0: // DLL_PROCESS_DETACH
-		onProcessDetach()
-	}
-	return true
-}
-
-func onProcessAttach() {
-	fmt.Println("[ro-ui] DLL attached via Nemo patch")
-	fmt.Println("[ro-ui] Version: 0.1.0")
-	// TODO: Inicializar hooks, Lua, etc
-}
-
-func onProcessDetach() {
-	fmt.Println("[ro-ui] DLL detaching")
-	// TODO: Cleanup
-}
-
-func main() {}
-```
-
-### Arquivo de configuração para Nemo
-
-Criar `nemo-ro-ui.txt`:
-
-```
-// ro-ui DLL for Ragnarok Online UI customization
-// https://github.com/zhaori96/ro-ui
-
-ro-ui.dll
- Init
-```
-
-## Automação
-
-Podemos criar um script que:
-1. Baixa a versão correta do Nemo
-2. Aplica o patch automaticamente
-3. Distribui o executável patcheado
-
+### Teste 1: DLL está nas imports?
 ```bash
-#!/bin/bash
-# scripts/apply-nemo-patch.sh
-
-NEMO_DIR="analysis/Nemo"
-RAGEXE="$1"
-OUTPUT="${RAGEXE%.exe}-patched.exe"
-
-if [ ! -f "$RAGEXE" ]; then
-    echo "ERROR: Ragexe.exe not found: $RAGEXE"
-    exit 1
-fi
-
-# Copiar DLL config para Nemo
-cp nemo-ro-ui.txt "$NEMO_DIR/Input/ro-ui-dlls.txt"
-
-# Aplicar patch (requer Nemo CLI)
-cd "$NEMO_DIR"
-./nemo-cli --exe "$RAGEXE" --patch UseCustomDLL --input ro-ui-dlls.txt --output "$OUTPUT"
-
-echo "Patched executable created: $OUTPUT"
-echo "Copy ro-ui.dll to the same directory as the exe"
+objdump -x Ragexe.exe | grep -A5 "DLL Name: ro-ui.dll"
 ```
 
-## Próximos Passos
+Deve mostrar:
+```
+DLL Name: ro-ui.dll
+  vma:  Hint/Ord Member-Name
+  ...   Init
+```
 
-1. [ ] Adicionar função `Init()` exportável na DLL
-2. [ ] Criar `nemo-ro-ui.txt` com configuração
-3. [ ] Testar patch no Ragexe.exe
-4. [ ] Verificar se funciona no Wine/Proton
-5. [ ] Documentar processo para usuários finais
+### Teste 2: DLL carrega?
+```bash
+# Windows
+Ragexe.exe
 
-## Compatibilidade
+# Linux/Wine
+WINEDEBUG=+loaddll wine Ragexe.exe 2>&1 | grep ro-ui
+```
 
-Esta solução funcionará em:
-- ✅ Windows 7, 8, 10, 11 (32-bit e 64-bit)
-- ✅ Wine
-- ✅ Proton
-- ✅ GE-Proton
+Deve aparecer:
+```
+trace:loaddll:load_native_dll Loaded ro-ui.dll at 0x...
+```
 
-Porque usa o mecanismo nativo de import tables do Windows, que é suportado em todas as plataformas.
+## Troubleshooting
+
+| Problema | Solução |
+|----------|---------|
+| Nemo não encontra o patch | Use versão recente do Nemo (http://nemo.herc.ws/) |
+| DLL não aparece nas imports | Re-aplique o patch, verifique `nemo-ro-ui.txt` |
+| Ragexe crasha | Verifique se DLL é PE32 32-bit: `file ro-ui.dll` |
+| Função Init() não encontrada | Recompile: `make build-dll` |
+
+## Notas Importantes
+
+- ⚠️ **Servidores Oficiais**: Pode violar ToS, use apenas em servidores privados
+- ⚠️ **Atualizações**: Re-aplique patch após updates do cliente
+- ✅ **Desenvolvimento**: Ideal para testar modificações de UI

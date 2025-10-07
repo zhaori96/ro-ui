@@ -1,139 +1,210 @@
 # ro-ui
 
-Sistema de UI customizada para Ragnarok Online usando injeção de DLL e Lua scripting.
+Sistema de UI customizada para Ragnarok Online usando **classes nativas do engine** através de injeção de DLL e Lua scripting.
 
-## Funcionalidades
+## 🎯 Objetivo
 
-- ✅ Injeção de DLL em Ragexe.exe (Windows nativo e Wine/Proton)
-- 🚧 Hooks para funções de UI do cliente
+Criar janelas e botões **nativos dentro do engine do Ragexe**, usando as próprias classes C++ do jogo (UIWindow, UIButton, UIWindowMgr), não overlays Win32.
+
+## ✨ Funcionalidades
+
+- ✅ Injeção de DLL via Nemo patch (Windows/Wine/Proton)
+- ✅ Sistema de hooks inline
+- ✅ Pattern scanning
+- 🚧 Wrappers para classes nativas do Ragexe
 - 🚧 API Lua para criar janelas customizadas
-- 🚧 Envio de pacotes de rede via scripts
-- 🚧 Leitura de arquivos do cliente
+- 🚧 Network hooks para pacotes
+- 🚧 Leitura de arquivos GRF
 
-## Compatibilidade
+## 📦 Compatibilidade
 
-- **Windows**: Windows 7+ (32-bit e 64-bit) ✅ **FUNCIONAL**
-- **Linux**: Wine, Proton, GE-Proton ✅ **FUNCIONAL** (via Nemo patch)
-- **Ragexe**: Testado com cliente 2024-10-02
+| Plataforma | Status | Método |
+|------------|--------|--------|
+| **Windows 7+** | ✅ Funcional | Nemo patch |
+| **Wine** | ✅ Funcional | Nemo patch |
+| **Proton/GE-Proton** | ✅ Funcional | Nemo patch |
 
-💡 **RECOMENDADO**: Use o patch Nemo para máxima compatibilidade entre plataformas. Veja [SOLUCAO_NEMO.md](SOLUCAO_NEMO.md).
+**Cliente testado:** Ragexe.exe 2024-10-02
 
-## Build
+## 🚀 Quick Start
 
-### Requisitos
-
-- Go 1.25+
-- MinGW (i686-w64-mingw32-gcc) para compilação cross-platform da DLL
-
-### Compilar
+### 1. Build
 
 ```bash
-# Compilar tudo (DLL + injector)
-make build
-
-# Apenas DLL (Windows 32-bit)
+# Compilar DLL (requer MinGW i686)
 make build-dll
-
-# Apenas injector (plataforma atual)
-make build-injector
-
-# Limpar builds
-make clean
 ```
 
-## Uso
+### 2. Instalar
 
-### Método 1: Nemo Patch (Recomendado - Funciona em Windows E Linux)
+Veja [SOLUCAO_NEMO.md](SOLUCAO_NEMO.md) para guia completo de instalação via Nemo patch.
 
-1. **Compile a DLL**:
-   ```bash
-   make build-dll
-   ```
+**Resumo:**
+1. Baixe Nemo: http://nemo.herc.ws/
+2. Aplique patch "Use Custom DLL"
+3. Copie `ro-ui.dll` para diretório do Ragnarok
+4. Inicie o jogo normalmente
 
-2. **Baixe o Nemo**: http://nemo.herc.ws/downloads/
+## 📚 Documentação
 
-3. **Aplique o patch**:
-   - Abra Ragexe.exe no Nemo
-   - Ative o patch "Use Custom DLL"
-   - Selecione o arquivo `nemo-ro-ui.txt`
-   - Salve o executável patcheado
+### 🎯 Planejamento
+- **[ROADMAP_NATIVE_UI.md](ROADMAP_NATIVE_UI.md)** - Roadmap completo em 10 estágios (PRINCIPAL)
+- **[STAGE1_QUICKSTART.md](STAGE1_QUICKSTART.md)** - Guia prático do Estágio 1 (Engenharia Reversa)
 
-4. **Instale**:
-   - Substitua Ragexe.exe pelo patcheado
-   - Copie `build/ro-ui.dll` para o diretório do Ragnarok
-   - Inicie o jogo normalmente
+### 📖 Arquitetura e Referências
+- [ARCHITECTURE.md](ARCHITECTURE.md) - Arquitetura do sistema
+- [BUILDING.md](BUILDING.md) - Instruções de build
+- [SOLUCAO_NEMO.md](SOLUCAO_NEMO.md) - Instalação via Nemo patch
 
-✅ **Funciona em Windows, Wine, Proton e GE-Proton**
+### 🔬 Análise Técnica
+- [../analysis/ANALISE_UI_RAGNAROK.md](../analysis/ANALISE_UI_RAGNAROK.md) - Análise do sistema de UI do Ragexe
+- [../analysis/PLANO_IMPLEMENTACAO.md](../analysis/PLANO_IMPLEMENTACAO.md) - Plano original (referência)
+- [../analysis/ESCOPO_EXTENSAO.md](../analysis/ESCOPO_EXTENSAO.md) - Escopo com Lua (referência)
 
-Veja [SOLUCAO_NEMO.md](SOLUCAO_NEMO.md) para detalhes completos.
+## 🗺️ Roadmap
 
-### Método 2: Injector em Runtime (Apenas Windows)
+### **Estágio Atual: 1 - Engenharia Reversa** (2-3 semanas)
 
-1. **Compile o projeto**:
-   ```bash
-   make build
-   ```
+Mapeamento de estruturas UIWindow, UIButton, UIWindowMgr e descoberta de funções.
 
-2. **Inicie o Ragexe.exe** normalmente
+📖 **Ver:** [STAGE1_QUICKSTART.md](STAGE1_QUICKSTART.md)
 
-3. **Execute o injector**:
-   ```bash
-   ./build/injector.exe
-   ```
+### Próximos Estágios
 
-⚠️ **Não funciona no Wine/Proton** - Use o Método 1 para Linux.
+| Estágio | Duração | Descrição |
+|---------|---------|-----------|
+| 2 | 1-2 sem | Wrappers C para classes Ragexe |
+| 3 | 1 sem | Sistema de assets (bitmaps/GRF) |
+| 4 | 1 sem | **POC - Primeira janela nativa!** |
+| 5 | 1 sem | Bridge Go ↔ C |
+| 6 | 2 sem | Lua scripting engine |
+| 7 | 2 sem | Network hooks |
+| 8 | 1 sem | Client files (GRF reader) |
+| 9 | 1-2 sem | Polish & otimização |
+| 10 | 1 sem | Documentação & release |
 
-## Estrutura do Projeto
+**Total:** 3-4 meses para sistema completo
+
+📖 **Ver:** [ROADMAP_NATIVE_UI.md](ROADMAP_NATIVE_UI.md)
+
+## 🏗️ Estrutura do Projeto
 
 ```
 ro-ui/
 ├── cmd/
-│   ├── dll/          # Código fonte da DLL injetada
-│   └── injector/     # Código fonte do injector
-├── pkg/
-│   └── memory/       # Utilitários de manipulação de memória
-├── scripts/          # Scripts auxiliares
-├── build/            # Binários compilados
-├── analysis/         # Análise reversa do Ragexe
-└── Makefile          # Build automation
+│   ├── dll/              # DLL em Go (antiga)
+│   └── dll-wrapper/      # DLL em C (ATUAL)
+│       ├── wrapper.c     # Wrappers + Hook system
+│       └── ro-ui.dll     # DLL compilada
+│
+├── pkg/                  # Pacotes Go (futuro)
+│   ├── ragexe/          # CGO bindings
+│   ├── ui/              # API alto nível
+│   └── scripting/       # Lua bridge
+│
+├── scripts/             # Scripts Lua de usuário
+├── analysis/            # Engenharia reversa
+│   ├── Ragexe.exe.c     # Código descompilado (1.8M linhas)
+│   ├── structures/      # Estruturas mapeadas (futuro)
+│   └── offsets.json     # Database de offsets (futuro)
+│
+├── docs/                # Documentação
+└── Makefile            # Build automation
 ```
 
-## Desenvolvimento
+## 🔧 Build
 
-### Próximos passos
+### Requisitos
 
-- [ ] Implementar hooks inline para funções de UI
-- [ ] Criar API Lua básica
-- [ ] Parser de pacotes de rede
-- [ ] Sistema de janelas customizadas
-- [ ] Hot-reload de scripts Lua
+- Go 1.23+
+- MinGW (i686-w64-mingw32-gcc) para cross-compile
 
-### Debugging
-
-Para habilitar logs de debug do Wine:
+### Comandos
 
 ```bash
-WINEDEBUG=+loaddll WINEDLLOVERRIDES="ro-ui=n,b" wine Ragexe.exe
+make build-dll          # Compilar DLL (Windows 32-bit)
+make clean              # Limpar builds
 ```
 
-### Limitações Conhecidas
+## 🛠️ Ferramentas de Desenvolvimento
 
-- **Injeção via ptrace no Wine**: Não suportada devido a limitações da virtualização 32-bit. Use `WINEDLLOVERRIDES`.
-- **GE-Proton**: Requer configuração manual das opções de lançamento no Steam.
+### Estágio 1 (Engenharia Reversa)
+- **Cheat Engine** - Buscar valores em memória
+- **ReClass.NET** - Mapear estruturas C++
+- **x64dbg** - Debugging dinâmico
+- **Ghidra** - Análise estática
 
-Veja [WINE_INJECTION.md](WINE_INJECTION.md) para detalhes técnicos.
+Veja [STAGE1_QUICKSTART.md](STAGE1_QUICKSTART.md) para guias detalhados.
 
-## Documentação
+## 🎨 Visão da Arquitetura
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) - Arquitetura do sistema
-- [PLANO_IMPLEMENTACAO.md](PLANO_IMPLEMENTACAO.md) - Plano de implementação
-- [ESCOPO_EXTENSAO.md](ESCOPO_EXTENSAO.md) - Escopo estendido com scripting
-- [WINE_INJECTION.md](WINE_INJECTION.md) - Detalhes técnicos de injeção no Wine
+```
+┌─────────────────────────────────────┐
+│  Ragexe.exe (Classes Nativas)       │
+│  - UIWindow, UIButton, UIWindowMgr  │
+└──────────────┬──────────────────────┘
+               │ Chamadas diretas
+┌──────────────▼──────────────────────┐
+│  ro-ui.dll                          │
+│  ┌────────────────────────────────┐ │
+│  │ C Wrappers                     │ │
+│  │ - create_ui_window()           │ │
+│  │ - create_bitmap_button()       │ │
+│  └─────────┬──────────────────────┘ │
+│            │ CGO                     │
+│  ┌─────────▼──────────────────────┐ │
+│  │ Go API                         │ │
+│  │ - WindowBuilder                │ │
+│  └─────────┬──────────────────────┘ │
+│            │ Lua Bridge             │
+│  ┌─────────▼──────────────────────┐ │
+│  │ Lua Scripts                    │ │
+│  │ - UI.createWindow()            │ │
+│  │ - Network.onPacket()           │ │
+│  └────────────────────────────────┘ │
+└─────────────────────────────────────┘
+```
 
-## Licença
+Veja [ARCHITECTURE.md](ARCHITECTURE.md) para detalhes completos.
+
+## 🎮 Exemplo de Uso (Futuro)
+
+```lua
+-- scripts/custom_inventory.lua
+
+local window = UI.createWindow({
+    x = 100, y = 100,
+    width = 400, height = 600,
+    background = "interface/basic_interface/win_item.bmp"
+})
+
+local btn = UI.createButton({
+    bitmap = "interface/button/bt_refresh.bmp",
+    x = 10, y = 10,
+    onClick = function()
+        print("Refresh clicked!")
+        -- Atualizar inventário
+    end
+})
+
+window:addChild(btn)
+window:show()
+```
+
+## ⚠️ Avisos Importantes
+
+- ⚠️ **ToS**: Modificar o cliente pode violar termos de serviço de servidores oficiais
+- ⚠️ **Uso Recomendado**: Apenas em servidores privados ou com permissão
+- ⚠️ **Updates**: Offsets mudam com atualizações do cliente
+
+## 📄 Licença
 
 MIT
 
-## Autor
+## ✍️ Autor
 
 Nicolas Leonardo - nleonascimento96@gmail.com
+
+---
+
+**Última atualização:** 2025-10-04

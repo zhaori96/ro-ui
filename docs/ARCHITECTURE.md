@@ -1,460 +1,382 @@
-# Architecture - ro-ui
+# Arquitetura - ro-ui
 
-## Overview
+## Visão Geral
 
-**ro-ui** is a DLL injection framework for Ragnarok Online that enables custom UI creation and modification through Lua scripting, without modifying the game executable.
+**ro-ui** é um framework para criar interfaces customizadas no Ragnarok Online usando as **classes nativas do engine** (UIWindow, UIButton, etc.) através de injeção de DLL e scripting Lua.
 
-## High-Level Architecture
+## Arquitetura de Alto Nível
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│                      Ragexe.exe (Game Process)                 │
-│                                                                 │
-│  ┌──────────────────────────────────────────────────────────┐ │
-│  │              ro-ui.dll (Injected DLL)                     │ │
-│  │                                                            │ │
-│  │  ┌────────────────────────────────────────────────────┐  │ │
-│  │  │  Core Engine (Go)                                  │  │ │
-│  │  │  - Memory manipulation                             │  │ │
-│  │  │  - Function hooking                                │  │ │
-│  │  │  - Network packet interception                     │  │ │
-│  │  │  - File system access                              │  │ │
-│  │  └────────────────┬───────────────────────────────────┘  │ │
-│  │                   │                                       │ │
-│  │                   ▼                                       │ │
-│  │  ┌────────────────────────────────────────────────────┐  │ │
-│  │  │  Lua Scripting Engine                              │  │ │
-│  │  │  - Execute user scripts                            │  │ │
-│  │  │  - Expose Go APIs to Lua                           │  │ │
-│  │  │  - Hot reload support                              │  │ │
-│  │  └────────────────────────────────────────────────────┘  │ │
-│  └──────────────────────────────────────────────────────────┘ │
+│                    Ragexe.exe (Game Process)                   │
+│  ┌─────────────────────────────────────────────────────────┐  │
+│  │  Classes Nativas do Ragexe                              │  │
+│  │  - UIWindow, UIButton, UIWindowMgr                      │  │
+│  │  - DirectDraw rendering                                 │  │
+│  │  - GRF/asset loading                                    │  │
+│  │  - Network send/recv                                    │  │
+│  └────────────────────┬────────────────────────────────────┘  │
+│                       │ Chamadas diretas                       │
+│  ┌────────────────────▼────────────────────────────────────┐  │
+│  │              ro-ui.dll (Injected)                       │  │
+│  │  ┌──────────────────────────────────────────────────┐  │  │
+│  │  │  C Wrappers                                      │  │  │
+│  │  │  - create_ui_window()                            │  │  │
+│  │  │  - create_bitmap_button()                        │  │  │
+│  │  │  - add_window_to_manager()                       │  │  │
+│  │  └─────────────────┬────────────────────────────────┘  │  │
+│  │                    │ CGO                                 │  │
+│  │  ┌─────────────────▼────────────────────────────────┐  │  │
+│  │  │  Go API                                           │  │  │
+│  │  │  - High-level UI builder                         │  │  │
+│  │  │  - Memory management                             │  │  │
+│  │  └─────────────────┬────────────────────────────────┘  │  │
+│  │                    │ Lua Bridge                         │  │
+│  │  ┌─────────────────▼────────────────────────────────┐  │  │
+│  │  │  Lua Scripting (gopher-lua)                      │  │  │
+│  │  │  - User scripts                                   │  │  │
+│  │  │  - Hot-reload                                     │  │  │
+│  │  └──────────────────────────────────────────────────┘  │  │
+│  └─────────────────────────────────────────────────────────┘  │
 └───────────────────────────────────────────────────────────────┘
          ▲                    ▲                    ▲
          │                    │                    │
     ┌────┴────┐      ┌────────┴────────┐    ┌─────┴──────┐
-    │ Scripts │      │  Client Files   │    │   Server   │
-    │ (*.lua) │      │  (GRF, data)    │    │  (Network) │
+    │ Scripts │      │  Game Assets    │    │   Server   │
+    │ (*.lua) │      │  (GRF, bitmaps) │    │  (Packets) │
     └─────────┘      └─────────────────┘    └────────────┘
 ```
 
-## Directory Structure
+## Camadas do Sistema
+
+### Camada 1: Engine Nativo do Ragexe (C++)
+
+**Componentes:**
+- `UIWindow` - Classe base de janelas
+- `UIButton` e derivadas (UIBitmapButton, UISpriteButton, etc.)
+- `UIWindowMgr` - Gerenciador singleton de janelas
+- DirectDraw - Renderização
+- Asset loaders - Bitmaps, sprites, GRF
+
+**Responsabilidades:**
+- Renderizar UI na tela
+- Processar eventos de mouse/teclado
+- Gerenciar z-order e focus
+- Carregar recursos visuais
+
+### Camada 2: C Wrappers
+
+**Arquivo:** `cmd/dll-wrapper/wrapper.c`
+
+**Funções principais:**
+```c
+UIWindow* create_ui_window();
+void set_window_position(UIWindow* wnd, int x, int y);
+void set_window_size(UIWindow* wnd, int w, int h);
+void add_window_to_manager(UIWindow* wnd);
+
+UIBitmapButton* create_bitmap_button(const char* bitmap_path);
+void set_button_onclick(UIBitmapButton* btn, void (*callback)());
+
+void* load_game_bitmap(const char* path);
+```
+
+**Responsabilidades:**
+- Chamar construtores nativos do Ragexe
+- Manipular estruturas C++ do game
+- Gerenciar callbacks
+- Alocar/desalocar memória
+
+### Camada 3: Go API
+
+**Packages:**
+- `pkg/ragexe/` - Bindings CGO para wrappers C
+- `pkg/ui/` - API de alto nível para UI
+
+**Exemplo:**
+```go
+// pkg/ui/builder.go
+wnd, err := NewWindowBuilder().
+    Position(100, 100).
+    Size(400, 600).
+    Background("interface/basic_interface/win_item.bmp").
+    AddButton(&ButtonConfig{
+        Bitmap: "interface/button/bt_ok.bmp",
+        X: 10, Y: 10,
+        OnClick: func() { log.Println("Clicked!") },
+    }).
+    Build()
+
+wnd.Show()
+```
+
+**Responsabilidades:**
+- API fluente e idiomática em Go
+- Gerenciamento de memória (finalizers)
+- Conversão de tipos
+- Error handling
+
+### Camada 4: Lua Scripting
+
+**Engine:** gopher-lua
+
+**API exposta:**
+```lua
+-- UI
+local window = UI.createWindow({
+    x = 100, y = 100,
+    width = 400, height = 600,
+    background = "interface/basic_interface/win_item.bmp"
+})
+
+local button = UI.createButton({
+    bitmap = "interface/button/bt_ok.bmp",
+    x = 10, y = 10,
+    onClick = function() print("Clicked!") end
+})
+
+window:addChild(button)
+window:show()
+
+-- Network (futuro)
+Network.onPacket(0x01EE, function(data)
+    print("Inventory packet received")
+    return data, false -- (modified_data, block)
+end)
+
+-- Files (futuro)
+local itemInfo = ClientFiles.getItemInfo(501)
+print(itemInfo.name)
+```
+
+**Responsabilidades:**
+- Executar scripts de usuário
+- Hot-reload
+- Sandboxing
+- Event handling
+
+## Estrutura de Diretórios
 
 ```
 ro-ui/
-├── cmd/                    # Executable programs
-│   ├── dll/               # DLL entry point
-│   │   └── main.go
-│   └── injector/          # DLL injector executable
-│       └── main.go
+├── cmd/
+│   ├── dll/              # DLL em Go (versão antiga)
+│   └── dll-wrapper/      # DLL em C (ATUAL)
+│       ├── wrapper.c     # Wrappers + Hook system
+│       └── ro-ui.dll     # DLL compilada
 │
-├── pkg/                    # Reusable packages
-│   ├── hook/              # Function hooking system
-│   │   ├── inline.go      # Inline hook implementation
-│   │   └── manager.go     # Hook lifecycle management
+├── pkg/                  # Pacotes Go (futuro)
+│   ├── ragexe/          # CGO bindings
+│   │   ├── window.go
+│   │   ├── button.go
+│   │   └── manager.go
 │   │
-│   ├── memory/            # Memory manipulation
-│   │   ├── allocator.go   # Memory allocation in target process
-│   │   ├── reader.go      # Safe memory reading
-│   │   └── writer.go      # Safe memory writing
+│   ├── ui/              # API alto nível
+│   │   └── builder.go
 │   │
-│   ├── ui/                # UI structures and manipulation
-│   │   ├── structures.go  # Button/Window structures from Ragexe
-│   │   ├── factory.go     # Create custom UI elements
-│   │   └── modifier.go    # Modify existing UI elements
+│   ├── scripting/       # Lua bridge
+│   │   ├── bridge.go
+│   │   └── api.go
 │   │
-│   ├── network/           # Network packet handling
-│   │   ├── hook.go        # Hook send/recv functions
-│   │   └── packet.go      # Packet structures and builders
-│   │
-│   ├── client/            # Game client file access
-│   │   ├── files.go       # Read data files
-│   │   └── grf.go         # GRF archive reader
-│   │
-│   ├── scripting/         # Lua scripting engine
-│   │   ├── bridge.go      # Lua <-> Go bridge
-│   │   ├── api.go         # Exposed Lua APIs
-│   │   └── loader.go      # Script loading and management
-│   │
-│   ├── config/            # Configuration management
-│   │   └── loader.go      # Load JSON configs
-│   │
-│   └── debug/             # Debugging utilities
-│       └── logger.go      # Logging system
+│   ├── network/         # Network hooks (futuro)
+│   └── client/          # File reading (futuro)
 │
-├── scripts/              # User Lua scripts
-│   └── example.lua       # Example script
+├── scripts/             # Scripts Lua de usuário
+│   └── example.lua
 │
-├── configs/              # Configuration files
-│   └── config.json       # Main configuration
+├── analysis/            # Engenharia reversa
+│   ├── structures/      # Estruturas mapeadas
+│   ├── offsets.json     # Database de offsets
+│   └── patterns.json    # Pattern scanning
 │
-├── go.mod                # Go module definition
-├── Makefile             # Build automation
-└── ARCHITECTURE.md      # This file
+└── docs/                # Documentação
 ```
 
-## Component Details
+## Fluxo de Dados
 
-### 1. DLL Entry Point (`dll/`)
+### Exemplo: Criar Janela Nativa via Lua
 
-**Purpose**: DLL lifecycle management and initialization.
-
-**Key Responsibilities**:
-- Attach to Ragexe.exe process
-- Initialize all subsystems
-- Load user scripts
-- Clean up on detach
-
-**Flow**:
 ```
-DLL_PROCESS_ATTACH → Initialize subsystems → Load scripts → Install hooks
-DLL_PROCESS_DETACH → Uninstall hooks → Cleanup resources
+1. Script Lua executa:
+   UI.createWindow({x=100, y=100, ...})
+
+2. Lua bridge (Go) recebe chamada:
+   luaCreateWindow(L *lua.LState)
+
+3. Go API constrói objeto:
+   NewWindowBuilder().Position(100,100).Build()
+
+4. CGO chama wrapper C:
+   C.create_ui_window()
+
+5. Wrapper C chama construtor nativo:
+   UIWindowCtor ctor = (baseAddr + OFFSET_CTOR)
+   void* obj = ragexe_malloc(sizeof(UIWindow))
+   ctor(obj, 0)
+
+6. Wrapper C registra no gerenciador:
+   UIWindowMgr* mgr = get_window_manager()
+   AddWindowFunc add = (baseAddr + OFFSET_ADD)
+   add(mgr, obj)
+
+7. Engine do Ragexe renderiza janela:
+   UIWindow::Render() chamado a cada frame
+   DirectDraw desenha na tela
 ```
 
----
+### Exemplo: Evento de Click
 
-### 2. Hook System (`pkg/hook/`)
+```
+1. Usuário clica na janela/botão
 
-**Purpose**: Intercept and modify game functions.
+2. WndProc do Ragexe processa WM_LBUTTONDOWN
 
-**Mechanism**: Inline hooking (JMP injection)
-- Save original function bytes
-- Write JMP to our handler
-- Execute custom logic
-- Call original function (trampoline)
+3. UIWindowMgr despacha para janela correta
 
-**Usage Example**:
+4. UIButton::OnClick() chamado
+
+5. Wrapper C detecta callback registrado
+
+6. Chama função Go via CGO
+
+7. Go executa callback Lua
+
+8. Script Lua processa evento
+```
+
+## Componentes-Chave
+
+### Hook System
+
+**Arquivo:** `wrapper.c` (linhas 8-155)
+
+**Funcionalidades:**
+- Inline hooks (JMP injection)
+- Trampoline para preservar função original
+- Gerenciamento de proteção de memória
+- Suporte até 64 hooks simultâneos
+
+**Exemplo de uso:**
+```c
+// Hook em PeekMessageA para processar mensagens da UI
+create_hook(PeekMessageA, hooked_PeekMessageA, &original_PeekMessageA);
+enable_hook(PeekMessageA);
+```
+
+### Pattern Scanning
+
+**Arquivo:** `wrapper.c` (linhas 160-203)
+
+**Propósito:** Encontrar funções mesmo após updates do cliente
+
+**Exemplo:**
+```c
+void* base;
+size_t size;
+get_module_info("Ragexe.exe", &base, &size);
+
+// Pattern: "55 8B EC 83 EC ?? 8B F1"
+void* ctor = find_pattern(base, size, pattern, mask);
+```
+
+### Memory Management
+
+**Alocação:**
+- Usar heap do próprio Ragexe (`ragexe_malloc`)
+- Evitar misturar com malloc/new do sistema
+
+**Lifetime:**
+- Objetos UI gerenciados pelo UIWindowMgr
+- Go finalizers para cleanup automático
+
+## Estado Atual
+
+### ✅ Implementado
+- Sistema de hooks inline
+- Pattern scanning
+- Janela overlay Win32 (POC)
+- Build cross-platform
+- Injeção via Nemo patch
+
+### 🚧 Em Desenvolvimento
+- Estágio 1: Mapeamento de estruturas (UIWindow, UIButton, UIWindowMgr)
+
+### 📋 Planejado
+- Wrappers C completos
+- API Go
+- Lua scripting
+- Network hooks
+- Client file reading
+
+Ver [ROADMAP_NATIVE_UI.md](ROADMAP_NATIVE_UI.md) para detalhes.
+
+## Considerações de Performance
+
+### Overhead de Chamadas
+
+```
+Lua → Go → CGO → C → Ragexe (C++)
+```
+
+**Otimizações:**
+- Cachear objetos criados
+- Evitar criar/destruir UI repetidamente
+- Batch operations quando possível
+
+### Memory Safety
+
+- Validar ponteiros antes de acessar
+- Use VirtualProtect antes de escrever
+- Finalizers Go para cleanup
+
+## Segurança
+
+### Sandboxing Lua
+- Scripts não podem executar comandos do sistema
+- Acesso limitado a arquivos (read-only)
+- Não pode crashar o processo principal
+
+### Anti-Cheat
+- DLL não modifica lógica do jogo
+- Apenas UI customizada
+- Não intercepta packets (por padrão)
+
+⚠️ Mesmo assim, pode violar ToS de alguns servidores.
+
+## Debugging
+
+### Logs
+
+**C:**
+```c
+log_msg("[tag] Message: %s\n", value);
+```
+
+**Go:**
 ```go
-hook := &Hook{
-    TargetAddress: gameModuleBase + 0x12345,
-    HookFunction:  ourCustomHandler,
-}
-hook.Install()
+log.Printf("[tag] Message: %s", value)
 ```
 
----
-
-### 3. Memory System (`pkg/memory/`)
-
-**Purpose**: Safe read/write to game process memory.
-
-**Components**:
-- **Reader**: Read memory with validation
-- **Writer**: Write memory with protection changes
-- **Allocator**: Allocate memory in target process
-
-**Safety Features**:
-- Memory protection handling (VirtualProtect)
-- Boundary checks
-- Error handling
-
----
-
-### 4. UI System (`pkg/ui/`)
-
-**Purpose**: Create and modify UI elements.
-
-**Key Structures** (from Ragexe analysis):
-```go
-type UIButton struct {
-    VTable  uintptr
-    X       int32    // Offset 0x14
-    Y       int32    // Offset 0x18
-    Width   int32    // Offset 0x1C
-    Height  int32    // Offset 0x20
-    // ... more fields
-}
-```
-
-**Operations**:
-- Create new windows/buttons
-- Modify position, size, textures
-- Hook click handlers
-
----
-
-### 5. Network System (`pkg/network/`)
-
-**Purpose**: Intercept and send network packets.
-
-**Hook Points** (from Ragexe):
-- Send function: Hook outgoing packets
-- Receive function: Hook incoming packets
-
-**Capabilities**:
-- Inspect packet contents
-- Modify packets before send/recv
-- Block packets
-- Send custom packets
-
----
-
-### 6. Client Files (`pkg/client/`)
-
-**Purpose**: Read game data files.
-
-**Supported Formats**:
-- **GRF**: Ragnarok archive format (sprites, textures)
-- **Lua**: Data tables (iteminfo.lua, etc.)
-- **Text files**: Configuration, tables
-
-**Use Cases**:
-- Read item information
-- Load custom sprites
-- Parse game data
-
----
-
-### 7. Scripting Engine (`pkg/scripting/`)
-
-**Purpose**: Execute user Lua scripts with access to game systems.
-
-**Exposed APIs**:
-
-**Network**:
+**Lua:**
 ```lua
-sendPacket(packetID, data)
-onPacket(packetID, callback)
+log("Message")
 ```
 
-**Files**:
-```lua
-readFile(path)
-readGRF(grfFile, internalPath)
-getItemInfo(itemID)
+Todos logs vão para `ro-ui.log`.
+
+### Breakpoints
+
+Use x64dbg para debugging em runtime:
+```
+bp <function_address>
 ```
 
-**UI**:
-```lua
-createWindow(config)
-modifyButton(id, changes)
-```
+## Referências
 
-**Utilities**:
-```lua
-log(message)
-```
-
-**Hot Reload**: Scripts can be reloaded without restarting game.
+- [ROADMAP_NATIVE_UI.md](ROADMAP_NATIVE_UI.md) - Planejamento completo
+- [STAGE1_QUICKSTART.md](STAGE1_QUICKSTART.md) - Guia do Estágio 1
+- [../analysis/ANALISE_UI_RAGNAROK.md](../analysis/ANALISE_UI_RAGNAROK.md) - Análise do sistema de UI
 
 ---
 
-### 8. Injector (`cmd/injector/`)
-
-**Purpose**: Inject ro-ui.dll into Ragexe.exe process.
-
-**Process**:
-1. Find Ragexe.exe process by name
-2. Open process with PROCESS_ALL_ACCESS
-3. Allocate memory in target process
-4. Write DLL path to allocated memory
-5. Create remote thread calling LoadLibrary
-6. DLL loads and attaches
-
----
-
-## Data Flow Examples
-
-### Example 1: Custom Button Click
-
-```
-User clicks custom button
-    ↓
-Lua onClick handler triggered
-    ↓
-Script calls sendPacket()
-    ↓
-Go network system intercepts
-    ↓
-Packet sent to RO server
-    ↓
-Server responds
-    ↓
-Go network hook catches response
-    ↓
-Lua onPacket handler triggered
-    ↓
-Script updates UI
-```
-
-### Example 2: Reading Item Data
-
-```
-Script calls getItemInfo(501)
-    ↓
-Go client.files reads iteminfo.lua
-    ↓
-Parses Lua table
-    ↓
-Returns ItemInfo struct to script
-    ↓
-Script displays in custom window
-```
-
-### Example 3: UI Modification
-
-```
-Script calls modifyButton("skills", {x: 100, y: 50})
-    ↓
-Go ui.modifier finds button in memory
-    ↓
-Reads current UIButton structure
-    ↓
-Modifies X and Y fields
-    ↓
-Writes back to memory
-    ↓
-Game renders button at new position
-```
-
----
-
-## Build Process
-
-### Development Build
-
-```bash
-make build          # Build DLL and injector
-make inject         # Build and inject into running Ragexe
-```
-
-### DLL Build
-
-```bash
-go build -buildmode=c-shared -o ro-ui.dll ./dll
-```
-
-**Output**:
-- `ro-ui.dll` - Main DLL
-- `ro-ui.h` - C header (not used, artifact of c-shared)
-
-### Injector Build
-
-```bash
-go build -o injector.exe ./cmd/injector
-```
-
----
-
-## Memory Offsets
-
-**Important**: Offsets are specific to Ragexe.exe version.
-
-**Current Target** (MD5: 71ae31dfb90f183d2360066a2fa34e9d):
-
-From `Ragexe.exe.c` analysis:
-- `UIBasicButton` constructor: Line 178925
-- `UISpriteButton` constructor: Line 179456
-- Network send function: TBD
-- Network recv function: TBD
-
-**Offset Discovery**:
-- Static analysis via Ghidra
-- Pattern scanning (for version-independent hooks)
-- Runtime memory inspection
-
----
-
-## Security Considerations
-
-### Anti-Cheat Evasion
-
-**Current Approach**: Minimal invasiveness
-- No executable modification
-- DLL injection only
-- No game logic manipulation
-
-**Future Considerations**:
-- Stealth injection techniques
-- Code obfuscation
-- Signature masking
-
-### Sandboxing
-
-**Lua Scripts**: Run in sandboxed environment
-- Cannot execute arbitrary system commands
-- Limited file system access (read-only, specific paths)
-- Cannot crash main process
-
----
-
-## Development Workflow
-
-### 1. Initial Setup
-```bash
-git clone https://github.com/zhaori96/ro-ui
-cd ro-ui
-go mod download
-make build
-```
-
-### 2. Development Cycle
-```bash
-# Edit code
-vim pkg/ui/factory.go
-
-# Build
-make build
-
-# Test
-make inject
-# Game should load with modifications
-```
-
-### 3. Script Development
-```bash
-# Edit script
-vim scripts/my_custom_window.lua
-
-# Reload in-game (if hot reload enabled)
-# Or restart injection
-```
-
-### 4. Debugging
-```bash
-# DLL creates console window with logs
-# Check ro-ui.log for detailed logs
-tail -f ro-ui.log
-```
-
----
-
-## Extension Points
-
-### Adding New Lua APIs
-
-1. Define Go function in `pkg/scripting/api.go`
-2. Register in `bridge.go`
-3. Document in script examples
-
-### Adding New Hooks
-
-1. Find target function in `Ragexe.exe.c`
-2. Implement hook in appropriate `pkg/` package
-3. Install in `cmd/dll/main.go`
-
-### Adding New UI Elements
-
-1. Define structure in `pkg/ui/structures.go`
-2. Add factory method in `pkg/ui/factory.go`
-3. Expose to Lua in `pkg/scripting/api.go`
-
----
-
-## Future Enhancements
-
-### Phase 2+
-- Pattern-based offset scanning (version-independent)
-- GUI configuration tool
-- Built-in script editor
-- Packet encryption/decryption
-- More comprehensive UI element support
-- Performance profiling tools
-
----
-
-## References
-
-- **Ragexe Analysis**: `ANALISE_UI_RAGNAROK.md`
-- **Implementation Plan**: `PLANO_IMPLEMENTACAO.md`
-- **Scope Extension**: `ESCOPO_EXTENSAO.md`
+**Última atualização:** 2025-10-04

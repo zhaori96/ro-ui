@@ -203,23 +203,377 @@ int get_module_info(const char* module_name, void** base, size_t* size) {
 }
 
 // ==========================================
-// Test Hook - GetTickCount
+// Ragexe Native UI - Offsets & Addresses
 // ==========================================
 
-typedef DWORD (WINAPI *GetTickCount_t)(void);
-static GetTickCount_t original_GetTickCount = NULL;
-static int hook_call_count = 0;
+// Estágio 1 - Descobertas confirmadas (2025-10-05)
+// Cliente: 20220406 (PE32 32-bit)
+// Base: 0x00400000
+// Análise: Cheat Engine + ReClass.NET + x64dbg + Assembly
 
-DWORD WINAPI hooked_GetTickCount(void) {
-    hook_call_count++;
+// UIWindow structure offsets
+#define UIWINDOW_OFFSET_VTABLE      0x00  // void* - Ponteiro para vtable
+#define UIWINDOW_OFFSET_X           0x30  // int32_t - Coordenada X (CONFIRMADO)
+#define UIWINDOW_OFFSET_Y           0x34  // int32_t - Coordenada Y (CONFIRMADO)
+#define UIWINDOW_OFFSET_WIDTH       0x38  // int32_t - Largura (CONFIRMADO)
+#define UIWINDOW_OFFSET_HEIGHT      0x3C  // int32_t - Altura (CONFIRMADO)
+#define UIWINDOW_OFFSET_VISIBLE     0x40  // int32_t - Visibilidade (CONFIRMADO)
+#define UIWINDOW_OFFSET_WINDOW_ID   0x70  // uint32_t - ID único (CONFIRMADO)
 
-    // Log every 1000 calls to avoid spam
-    if (hook_call_count % 1000 == 0) {
-        log_msg("[hook] GetTickCount called %d times\n", hook_call_count);
+// Global singleton address
+#define UIWINDOWMGR_SINGLETON       0x00AE87C8  // Ponteiro global (Ragexe.exe+AE87C8)
+
+// Function addresses
+#define FUNC_ADDWINDOW              0x0062B6C0  // UIWindowMgr::AddWindow
+#define FUNC_REMOVEWINDOW           0x0062DD50  // UIWindowMgr::RemoveWindow
+#define FUNC_UPDATEPOSITION         0x00AFFFC0  // Sincroniza coordenadas
+
+// UIWindow structure (mapped from analysis)
+typedef struct UIWindow {
+    void* vtable;                   // 0x00
+    uint8_t unknown_0x04[44];       // 0x04-0x2F
+    int32_t x;                      // 0x30
+    int32_t y;                      // 0x34
+    int32_t width;                  // 0x38
+    int32_t height;                 // 0x3C
+    int32_t visible;                // 0x40
+    uint8_t unknown_0x44[44];       // 0x44-0x6F
+    uint32_t window_id;             // 0x70
+    // ... more fields (total ~200+ bytes)
+} UIWindow;
+
+// Function pointers (thiscall convention)
+typedef void (__fastcall *AddWindow_t)(void* mgr);
+typedef void (__fastcall *RemoveWindow_t)(void* mgr);
+
+static void* g_ragexe_base = NULL;
+
+// ==========================================
+// UIWindow Wrappers (Native Ragexe)
+// ==========================================
+
+// Helper: Get UIWindowMgr singleton
+void* get_window_manager() {
+    if (!g_ragexe_base) return NULL;
+
+    // Singleton está em Ragexe.exe+AE87C8 (é um ponteiro)
+    void** singleton_ptr = (void**)((uint8_t*)g_ragexe_base + UIWINDOWMGR_SINGLETON - 0x00400000);
+    void* mgr = *singleton_ptr;
+
+    log_msg("[ui] UIWindowMgr singleton: 0x%p\n", mgr);
+    return mgr;
+}
+
+// Set window position
+void set_window_position(UIWindow* wnd, int x, int y) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
     }
 
-    // Call original function
-    return original_GetTickCount();
+    wnd->x = x;
+    wnd->y = y;
+
+    log_msg("[ui] Window 0x%p position set to (%d, %d)\n", wnd, x, y);
+}
+
+// Set window size
+void set_window_size(UIWindow* wnd, int width, int height) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
+    }
+
+    wnd->width = width;
+    wnd->height = height;
+
+    log_msg("[ui] Window 0x%p size set to %dx%d\n", wnd, width, height);
+}
+
+// Set window visibility
+void set_window_visible(UIWindow* wnd, int visible) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
+    }
+
+    wnd->visible = visible;
+
+    log_msg("[ui] Window 0x%p visibility set to %d\n", wnd, visible);
+}
+
+// Get window info (for debugging)
+void debug_window_info(UIWindow* wnd) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
+    }
+
+    log_msg("[ui] Window 0x%p:\n", wnd);
+    log_msg("  vtable:    0x%p\n", wnd->vtable);
+    log_msg("  x:         %d\n", wnd->x);
+    log_msg("  y:         %d\n", wnd->y);
+    log_msg("  width:     %d\n", wnd->width);
+    log_msg("  height:    %d\n", wnd->height);
+    log_msg("  visible:   %d\n", wnd->visible);
+    log_msg("  window_id: %u\n", wnd->window_id);
+}
+
+// ==========================================
+// UIWindowMgr Wrappers (Native Ragexe)
+// ==========================================
+
+// Add window to manager (register native window)
+void add_window_to_manager(UIWindow* wnd) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
+    }
+
+    if (!g_ragexe_base) {
+        log_msg("[ui] ERROR: Ragexe base not initialized\n");
+        return;
+    }
+
+    void* mgr = get_window_manager();
+    if (!mgr) {
+        log_msg("[ui] ERROR: Failed to get UIWindowMgr singleton\n");
+        return;
+    }
+
+    // Chamar AddWindow (fastcall: ECX = mgr, EDX = wnd ou stack)
+    // Nota: Esta é uma chamada direta à função do Ragexe
+    // Precisamos usar assembly inline ou função wrapper
+    AddWindow_t add_window = (AddWindow_t)((uint8_t*)g_ragexe_base + FUNC_ADDWINDOW - 0x00400000);
+
+    log_msg("[ui] Calling AddWindow(mgr=0x%p, wnd=0x%p)...\n", mgr, wnd);
+
+    // Chamar função (fastcall convention: ECX = this, EDX = param1 ou stack)
+    // Precisamos usar assembly inline para chamar corretamente
+    __asm__ __volatile__(
+        "mov %%ecx, %0\n"       // ECX = mgr (this)
+        "push %1\n"             // Push wnd para stack
+        "call *%2\n"            // Call AddWindow
+        "add $4, %%esp\n"       // Limpar stack (stdcall cleanup)
+        :
+        : "r"(mgr), "r"(wnd), "r"(add_window)
+        : "ecx", "edx", "eax", "memory"
+    );
+
+    log_msg("[ui] Window 0x%p added to manager\n", wnd);
+}
+
+// Remove window from manager
+void remove_window_from_manager(UIWindow* wnd) {
+    if (!wnd) {
+        log_msg("[ui] ERROR: NULL window pointer\n");
+        return;
+    }
+
+    if (!g_ragexe_base) {
+        log_msg("[ui] ERROR: Ragexe base not initialized\n");
+        return;
+    }
+
+    void* mgr = get_window_manager();
+    if (!mgr) {
+        log_msg("[ui] ERROR: Failed to get UIWindowMgr singleton\n");
+        return;
+    }
+
+    RemoveWindow_t remove_window = (RemoveWindow_t)((uint8_t*)g_ragexe_base + FUNC_REMOVEWINDOW - 0x00400000);
+
+    log_msg("[ui] Calling RemoveWindow(mgr=0x%p, wnd=0x%p)...\n", mgr, wnd);
+
+    __asm__ __volatile__(
+        "mov %%ecx, %0\n"
+        "push %1\n"
+        "call *%2\n"
+        "add $4, %%esp\n"
+        :
+        : "r"(mgr), "r"(wnd), "r"(remove_window)
+        : "ecx", "edx", "eax", "memory"
+    );
+
+    log_msg("[ui] Window 0x%p removed from manager\n", wnd);
+}
+
+// ==========================================
+// Ragnarok-style UI Window (Win32 Overlay)
+// ==========================================
+
+static HWND g_custom_window = NULL;
+static HINSTANCE g_hinstance = NULL;
+static HBITMAP g_window_bitmap = NULL;
+static int g_bmp_width = 0;
+static int g_bmp_height = 0;
+
+// Window procedure for Ragnarok-style window
+LRESULT CALLBACK ROWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+
+            if (g_window_bitmap) {
+                // Create memory DC for bitmap
+                HDC hdcMem = CreateCompatibleDC(hdc);
+                HBITMAP oldBitmap = (HBITMAP)SelectObject(hdcMem, g_window_bitmap);
+
+                // Get client area
+                RECT rect;
+                GetClientRect(hwnd, &rect);
+                int width = rect.right - rect.left;
+                int height = rect.bottom - rect.top;
+
+                // Stretch bitmap to fit window (or use BitBlt for 1:1)
+                StretchBlt(hdc, 0, 0, width, height,
+                          hdcMem, 0, 0, g_bmp_width, g_bmp_height, SRCCOPY);
+
+                // Draw title text over bitmap
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, RGB(255, 255, 255));
+                RECT titleRect = {10, 8, width - 10, 28};
+                DrawTextA(hdc, "ro-ui Custom Window", -1, &titleRect,
+                         DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+                // Draw content
+                SetTextColor(hdc, RGB(0, 0, 0));
+                RECT contentRect = {20, 50, width - 20, height - 20};
+                DrawTextA(hdc, "Hook System Active\n\nThis window uses game's\nwin_msgbox1.bmp\n\nDrag to move",
+                         -1, &contentRect, DT_LEFT | DT_WORDBREAK);
+
+                SelectObject(hdcMem, oldBitmap);
+                DeleteDC(hdcMem);
+            }
+
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_LBUTTONDOWN: {
+            // Make window draggable
+            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+        }
+
+        case WM_RBUTTONDOWN: {
+            // Hide on right click
+            ShowWindow(hwnd, SW_HIDE);
+            log_msg("[window] Window hidden by user\n");
+            return 0;
+        }
+
+        case WM_CLOSE:
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+
+        case WM_DESTROY:
+            if (g_window_bitmap) {
+                DeleteObject(g_window_bitmap);
+                g_window_bitmap = NULL;
+            }
+            g_custom_window = NULL;
+            return 0;
+    }
+
+    return DefWindowProc(hwnd, msg, wParam, lParam);
+}
+
+// Load bitmap from file
+HBITMAP load_ro_bitmap(const char* path) {
+    HBITMAP hBitmap = (HBITMAP)LoadImageA(
+        NULL,
+        path,
+        IMAGE_BITMAP,
+        0, 0,
+        LR_LOADFROMFILE | LR_CREATEDIBSECTION
+    );
+
+    if (hBitmap) {
+        // Get bitmap dimensions
+        BITMAP bm;
+        GetObject(hBitmap, sizeof(BITMAP), &bm);
+        g_bmp_width = bm.bmWidth;
+        g_bmp_height = bm.bmHeight;
+        log_msg("[bitmap] Loaded %s (%dx%d)\n", path, g_bmp_width, g_bmp_height);
+    } else {
+        log_msg("[bitmap] ERROR: Failed to load %s (error: %lu)\n", path, GetLastError());
+    }
+
+    return hBitmap;
+}
+
+// Create Ragnarok-style window
+void create_ro_window(HINSTANCE hInstance) {
+    const char* className = "RONativeUIWindow";
+
+    // Load window background (placed in game directory)
+    const char* bmp_path = "win_msgbox1.bmp";  // Current directory
+    g_window_bitmap = load_ro_bitmap(bmp_path);
+
+    if (!g_window_bitmap) {
+        log_msg("[window] ERROR: Could not load win_msgbox1.bmp from current directory\n");
+        log_msg("[window] Make sure win_msgbox1.bmp is in the Ragnarok directory\n");
+        return;
+    }
+
+    // Register window class (similar to game's RegisterClassExA)
+    WNDCLASSEXA wc = {0};
+    wc.cbSize = sizeof(WNDCLASSEXA);
+    wc.lpfnWndProc = ROWindowProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = className;
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.hbrBackground = NULL;  // We draw our own background
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+
+    if (!RegisterClassExA(&wc)) {
+        log_msg("[window] ERROR: Failed to register window class (error: %lu)\n", GetLastError());
+        return;
+    }
+
+    // Create window (popup style like game's dialogs)
+    g_custom_window = CreateWindowExA(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        className,
+        "ro-ui",
+        WS_POPUP | WS_VISIBLE,
+        100, 100,       // Position
+        280, 143,       // Size (same as bitmap)
+        NULL,
+        NULL,
+        hInstance,
+        NULL
+    );
+
+    if (!g_custom_window) {
+        log_msg("[window] ERROR: Failed to create window (error: %lu)\n", GetLastError());
+        return;
+    }
+
+    ShowWindow(g_custom_window, SW_SHOW);
+    UpdateWindow(g_custom_window);
+
+    log_msg("[window] Ragnarok-style window created at 0x%p\n", g_custom_window);
+    log_msg("[window] Using win_msgbox1.bmp background\n");
+    log_msg("[window] Window size: %dx%d\n", g_bmp_width, g_bmp_height);
+}
+
+// Message processing hook
+typedef BOOL (WINAPI *PeekMessageA_t)(LPMSG, HWND, UINT, UINT, UINT);
+static PeekMessageA_t original_PeekMessageA = NULL;
+
+BOOL WINAPI hooked_PeekMessageA(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg) {
+    BOOL result = original_PeekMessageA(lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
+
+    // Process messages for our custom window
+    if (result && g_custom_window && lpMsg->hwnd == g_custom_window) {
+        TranslateMessage(lpMsg);
+        DispatchMessage(lpMsg);
+    }
+
+    return result;
 }
 
 // ==========================================
@@ -230,7 +584,9 @@ __declspec(dllexport) void Init(void) {
     // Apenas existe para satisfazer import table
 }
 
-void initialize_hooks() {
+void initialize_hooks(HINSTANCE hInstance) {
+    g_hinstance = hInstance;
+
     log_msg("\n");
     log_msg("=====================================\n");
     log_msg("  ro-ui - Hook System Initialized\n");
@@ -240,28 +596,129 @@ void initialize_hooks() {
     log_msg("[ro-ui] Pattern scanner ready\n");
     log_msg("\n");
 
-    // Test hook: GetTickCount
-    void* get_tick_count_addr = (void*)GetTickCount;
-    log_msg("[test] Installing test hook on GetTickCount at 0x%p\n", get_tick_count_addr);
+    // Get Ragexe base address
+    void* base = NULL;
+    size_t size = 0;
+    if (get_module_info(NULL, &base, &size)) {  // NULL = Ragexe.exe (main module)
+        g_ragexe_base = base;
+        log_msg("[ragexe] Base address: 0x%p\n", base);
+        log_msg("[ragexe] Image size: 0x%x\n", size);
+        log_msg("\n");
 
-    if (create_hook(get_tick_count_addr, (void*)hooked_GetTickCount, (void**)&original_GetTickCount)) {
-        if (enable_hook(get_tick_count_addr)) {
-            log_msg("[test] GetTickCount hook installed successfully!\n");
-            log_msg("[test] Hook will log every 1000 calls\n");
+        // Calculate absolute addresses
+        void* singleton_addr = (uint8_t*)base + UIWINDOWMGR_SINGLETON - 0x00400000;
+        void* addwindow_addr = (uint8_t*)base + FUNC_ADDWINDOW - 0x00400000;
+        void* removewindow_addr = (uint8_t*)base + FUNC_REMOVEWINDOW - 0x00400000;
+
+        log_msg("[ragexe] UIWindowMgr singleton at: 0x%p\n", singleton_addr);
+        log_msg("[ragexe] AddWindow function at: 0x%p\n", addwindow_addr);
+        log_msg("[ragexe] RemoveWindow function at: 0x%p\n", removewindow_addr);
+        log_msg("\n");
+    } else {
+        log_msg("[ragexe] ERROR: Failed to get Ragexe base address!\n");
+        log_msg("\n");
+    }
+
+    // Create Ragnarok-style window
+    log_msg("[window] Creating Ragnarok-style UI window...\n");
+    create_ro_window(hInstance);
+
+    // Hook PeekMessageA to process our window messages
+    void* peek_msg_addr = (void*)PeekMessageA;
+    log_msg("[hook] Installing PeekMessageA hook at 0x%p\n", peek_msg_addr);
+
+    if (create_hook(peek_msg_addr, (void*)hooked_PeekMessageA, (void**)&original_PeekMessageA)) {
+        if (enable_hook(peek_msg_addr)) {
+            log_msg("[hook] PeekMessageA hook installed successfully!\n");
         } else {
-            log_msg("[test] ERROR: Failed to enable GetTickCount hook\n");
+            log_msg("[hook] ERROR: Failed to enable PeekMessageA hook\n");
         }
     } else {
-        log_msg("[test] ERROR: Failed to create GetTickCount hook\n");
+        log_msg("[hook] ERROR: Failed to create PeekMessageA hook\n");
     }
 
     log_msg("\n");
-    log_msg("[ro-ui] Hook installation complete\n");
-    log_msg("[ro-ui] Monitoring game activity...\n");
+    log_msg("[ro-ui] Initialization complete\n");
+    log_msg("[ro-ui] Custom window is visible in-game\n");
+
+    // Instalar teste POC
+    log_msg("\n");
+    install_poc_test();
+}
+
+// POC: Hook para detectar quando janela de skills é criada/mostrada
+typedef int (__fastcall *ShowWindow_t)(void* wnd);
+static ShowWindow_t original_show_window = NULL;
+
+int __fastcall hooked_show_window(void* wnd) {
+    if (!wnd) return 0;
+
+    UIWindow* ui_wnd = (UIWindow*)wnd;
+
+    log_msg("[poc] Window being shown at 0x%p\n", wnd);
+
+    // Verificar se é UISkillListWnd (window_id = 280 baseado na análise)
+    if (ui_wnd->window_id == 280) {
+        log_msg("[poc] *** DETECTED UISkillListWnd! ***\n");
+        log_msg("[poc] Current position: (%d, %d)\n", ui_wnd->x, ui_wnd->y);
+        log_msg("[poc] Current size: %dx%d\n", ui_wnd->width, ui_wnd->height);
+
+        // TESTAR: Mover janela para nova posição
+        log_msg("[poc] MOVING window to (400, 300)...\n");
+        set_window_position(ui_wnd, 400, 300);
+
+        log_msg("[poc] New position set!\n");
+        debug_window_info(ui_wnd);
+    }
+
+    // Chamar função original
+    if (original_show_window) {
+        return original_show_window(wnd);
+    }
+
+    return 0;
+}
+
+void install_poc_test() {
+    if (!g_ragexe_base) {
+        log_msg("[poc] ERROR: Ragexe base not initialized\n");
+        return;
+    }
+
+    // AddWindow está em 0x0062B6C0
+    // Vamos hookar essa função para detectar quando janelas são mostradas
+    void* addwindow_addr = (void*)((uint8_t*)g_ragexe_base + FUNC_ADDWINDOW - 0x00400000);
+
+    log_msg("[poc] Installing hook on AddWindow (0x%p)...\n", addwindow_addr);
+
+    if (create_hook(addwindow_addr, (void*)hooked_show_window, (void**)&original_show_window)) {
+        if (enable_hook(addwindow_addr)) {
+            log_msg("[poc] ✓ AddWindow hook installed successfully!\n");
+            log_msg("[poc] Now open Skills window (Ctrl+S) to test\n");
+        } else {
+            log_msg("[poc] ERROR: Failed to enable AddWindow hook\n");
+        }
+    } else {
+        log_msg("[poc] ERROR: Failed to create AddWindow hook\n");
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     if (fdwReason == DLL_PROCESS_ATTACH) {
+        // Forçar criação de log IMEDIATAMENTE
+        FILE* test_log = fopen("C:\\ro-ui-loaded.txt", "w");
+        if (test_log) {
+            fprintf(test_log, "DLL LOADED!\n");
+            fclose(test_log);
+        }
+
+        // Tentar diretório atual também
+        test_log = fopen("ro-ui-loaded.txt", "w");
+        if (test_log) {
+            fprintf(test_log, "DLL LOADED (current dir)!\n");
+            fclose(test_log);
+        }
+
         g_log = fopen("ro-ui.log", "w");
         if (g_log) {
             fprintf(g_log, "=====================================\n");
@@ -270,10 +727,12 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
             fprintf(g_log, "[ro-ui] DLL loaded via Nemo patch\n");
             fprintf(g_log, "[ro-ui] Running in Wine/Proton\n");
             fprintf(g_log, "[ro-ui] C implementation active\n");
+            fprintf(g_log, "[ro-ui] DllMain called with PROCESS_ATTACH\n");
+            fprintf(g_log, "[ro-ui] hinstDLL: 0x%p\n", hinstDLL);
             fflush(g_log);
         }
 
-        initialize_hooks();
+        initialize_hooks(hinstDLL);
 
         if (g_log) {
             fclose(g_log);
@@ -281,6 +740,12 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
         }
     }
     else if (fdwReason == DLL_PROCESS_DETACH) {
+        // Cleanup window
+        if (g_custom_window) {
+            DestroyWindow(g_custom_window);
+            g_custom_window = NULL;
+        }
+
         // Cleanup hooks
         for (int i = 0; i < g_hook_count; i++) {
             if (g_hooks[i].enabled) {
